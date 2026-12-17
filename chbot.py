@@ -80,6 +80,20 @@ async def send_anonymously(
     await interaction.followup.send("Your message was sent.", ephemeral=True)
 
 
+async def wait_for_voice_encryption(voice_client: discord.VoiceClient, timeout: float = 8.0) -> None:
+    # Discord voice is end-to-end encrypted (DAVE). connect() returns before the
+    # encryption handshake finishes, and audio sent before then is unencrypted,
+    # which listeners drop silently. Wait until the session can encrypt.
+    connection = getattr(voice_client, "_connection", None)
+    deadline = asyncio.get_running_loop().time() + timeout
+    while connection is not None and not getattr(connection, "can_encrypt", True):
+        if asyncio.get_running_loop().time() >= deadline:
+            logging.warning("Voice encryption was not ready after %.0fs; playing anyway.", timeout)
+            return
+        await asyncio.sleep(0.2)
+    logging.info("Voice encryption ready.")
+
+
 async def play_reminder(
     interaction: discord.Interaction, guild_id: int, lock: asyncio.Lock
 ) -> None:
@@ -112,6 +126,7 @@ async def play_reminder(
         voice_client = None
         try:
             voice_client = await voice_state.channel.connect()
+            await wait_for_voice_encryption(voice_client)
             source = discord.FFmpegPCMAudio(
                 str(REMINDER_FILE), options="-af loudnorm=I=-16:TP=-1.5:LRA=11"
             )
