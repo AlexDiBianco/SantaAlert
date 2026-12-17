@@ -9,6 +9,8 @@ import discord
 from discord import app_commands
 
 
+PLAY_DELAY_SECONDS = 2  # pause after joining before the audio starts
+LEAVE_DELAY_SECONDS = 5  # pause after the audio ends before leaving
 REMINDER_FILE = Path(__file__).resolve().parent / "santa reminder message.mp3"
 
 
@@ -138,6 +140,7 @@ async def play_reminder(
         try:
             voice_client = await voice_state.channel.connect()
             await wait_for_voice_encryption(voice_client)
+            await asyncio.sleep(PLAY_DELAY_SECONDS)
             source = discord.FFmpegPCMAudio(
                 str(REMINDER_FILE), options="-af loudnorm=I=-16:TP=-1.5:LRA=11"
             )
@@ -160,6 +163,7 @@ async def play_reminder(
                     source.cleanup()
             await interaction.followup.send("Playing the reminder.", ephemeral=True)
             error = await finished
+            await asyncio.sleep(LEAVE_DELAY_SECONDS)
             if error is not None:
                 logging.error("Reminder playback failed: %s", error, exc_info=error)
                 await interaction.followup.send(
