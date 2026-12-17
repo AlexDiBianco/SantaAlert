@@ -88,7 +88,16 @@ async def wait_for_voice_encryption(voice_client: discord.VoiceClient, timeout: 
     deadline = asyncio.get_running_loop().time() + timeout
     while connection is not None and not getattr(connection, "can_encrypt", True):
         if asyncio.get_running_loop().time() >= deadline:
-            logging.warning("Voice encryption was not ready after %.0fs; playing anyway.", timeout)
+            session = getattr(connection, "dave_session", None)
+            logging.warning(
+                "Voice encryption was not ready after %.0fs; playing anyway. "
+                "dave_protocol_version=%s session=%s session_ready=%s has_dave=%s",
+                timeout,
+                getattr(connection, "dave_protocol_version", None),
+                session is not None,
+                getattr(session, "ready", None),
+                getattr(__import__("discord.voice_state", fromlist=["has_dave"]), "has_dave", None),
+            )
             return
         await asyncio.sleep(0.2)
     logging.info("Voice encryption ready.")
@@ -206,6 +215,9 @@ class AnonymousBot(discord.Client):
 
 
 def main() -> None:
+    # Temporary: DAVE handshake diagnostics (voice gateway messages).
+    logging.getLogger("discord.voice_state").setLevel(logging.DEBUG)
+    logging.getLogger("discord.gateway").setLevel(logging.DEBUG)
     token = required_setting("DISCORD_BOT_TOKEN")
     guild_id = required_id("DISCORD_GUILD_ID")
     channel_id = required_id("DISCORD_CHANNEL_ID")
