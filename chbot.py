@@ -1,8 +1,14 @@
+import asyncio
 import logging
 import os
+from pathlib import Path
+from typing import Optional
 
 import discord
 from discord import app_commands
+
+
+REMINDER_FILE = Path(__file__).resolve().parent / "santa reminder message.mp3"
 
 
 def required_setting(name: str) -> str:
@@ -74,11 +80,86 @@ async def send_anonymously(
     await interaction.followup.send("Your message was sent.", ephemeral=True)
 
 
+async def play_reminder(
+    interaction: discord.Interaction, guild_id: int, lock: asyncio.Lock
+) -> None:
+    if interaction.guild_id != guild_id or not isinstance(interaction.user, discord.Member):
+        await interaction.response.send_message(
+            "This command can only be used in the configured server.", ephemeral=True
+        )
+        return
+
+    voice_state = interaction.user.voice
+    if voice_state is None or voice_state.channel is None:
+        await interaction.response.send_message(
+            "Join a voice channel before playing the reminder.", ephemeral=True
+        )
+        return
+    if lock.locked() or interaction.guild is None or interaction.guild.voice_client is not None:
+        await interaction.response.send_message(
+            "The bot is already in a voice channel or playing a reminder.", ephemeral=True
+        )
+        return
+    if not REMINDER_FILE.is_file():
+        logging.error("Reminder audio file not found: %s", REMINDER_FILE)
+        await interaction.response.send_message(
+            "The reminder audio file is missing on the bot host.", ephemeral=True
+        )
+        return
+
+    async with lock:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        voice_client = None
+        try:
+            voice_client = await voice_state.channel.connect()
+            source = discord.FFmpegPCMAudio(str(REMINDER_FILE))
+            loop = asyncio.get_running_loop()
+            finished = loop.create_future()
+
+            def finish(error: Optional[Exception]) -> None:
+                def resolve() -> None:
+                    if not finished.done():
+                        finished.set_result(error)
+
+                loop.call_soon_threadsafe(resolve)
+
+            started = False
+            try:
+                voice_client.play(source, after=finish)
+                started = True
+            finally:
+                if not started:
+                    source.cleanup()
+            await interaction.followup.send("Playing the reminder.", ephemeral=True)
+            error = await finished
+            if error is not None:
+                logging.error("Reminder playback failed: %s", error, exc_info=error)
+                await interaction.followup.send(
+                    "The reminder could not be played completely.", ephemeral=True
+                )
+        except (discord.DiscordException, OSError, TimeoutError, RuntimeError):
+            logging.exception("Could not play the reminder.")
+            await interaction.followup.send(
+                "Could not play the reminder. Check the bot's voice permissions and FFmpeg setup.",
+                ephemeral=True,
+            )
+        finally:
+            if voice_client is not None:
+                try:
+                    await voice_client.disconnect()
+                except (discord.DiscordException, OSError, TimeoutError):
+                    logging.exception("Could not disconnect after playing the reminder.")
+                    await interaction.followup.send(
+                        "The bot could not disconnect from the voice channel.", ephemeral=True
+                    )
+
+
 class AnonymousBot(discord.Client):
     def __init__(self, guild_id: int, channel_id: int) -> None:
         super().__init__(intents=discord.Intents.default())
         self.guild = discord.Object(id=guild_id)
         self.tree = app_commands.CommandTree(self)
+        self.reminder_lock = asyncio.Lock()
 
         @self.tree.command(
             name="santa_alert",
@@ -94,6 +175,14 @@ class AnonymousBot(discord.Client):
             message: app_commands.Range[str, 1, 2000],
         ) -> None:
             await send_anonymously(interaction, target, message, guild_id, channel_id)
+
+        @self.tree.command(
+            name="play_reminder",
+            description="Play the saved reminder in your voice channel.",
+            guild=self.guild,
+        )
+        async def reminder(interaction: discord.Interaction) -> None:
+            await play_reminder(interaction, guild_id, self.reminder_lock)
 
     async def setup_hook(self) -> None:
         await self.tree.sync(guild=self.guild)
