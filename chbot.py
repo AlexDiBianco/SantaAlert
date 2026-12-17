@@ -112,7 +112,9 @@ async def play_reminder(
         voice_client = None
         try:
             voice_client = await voice_state.channel.connect()
-            source = discord.FFmpegPCMAudio(str(REMINDER_FILE))
+            source = discord.FFmpegPCMAudio(
+                str(REMINDER_FILE), options="-af loudnorm=I=-16:TP=-1.5:LRA=11"
+            )
             loop = asyncio.get_running_loop()
             finished = loop.create_future()
 
