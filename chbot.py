@@ -9,8 +9,8 @@ import discord
 from discord import app_commands
 
 
-PLAY_DELAY_SECONDS = 2  # pause after joining before the audio starts
-LEAVE_DELAY_SECONDS = 5  # pause after the audio ends before leaving
+PLAY_DELAY_SECONDS = 1  # pause after joining before the audio starts
+LEAVE_DELAY_SECONDS = 2  # pause after the audio ends before leaving
 REMINDER_FILE = Path(__file__).resolve().parent / "santa reminder message 2.mp3"
 
 
