@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import struct
 from pathlib import Path
 from typing import Optional
 
@@ -91,11 +92,12 @@ async def wait_for_voice_encryption(voice_client: discord.VoiceClient, timeout: 
             session = getattr(connection, "dave_session", None)
             logging.warning(
                 "Voice encryption was not ready after %.0fs; playing anyway. "
-                "dave_protocol_version=%s session=%s session_ready=%s has_dave=%s",
+                "dave_protocol_version=%s session=%s session_ready=%s status=%s has_dave=%s",
                 timeout,
                 getattr(connection, "dave_protocol_version", None),
                 session is not None,
                 getattr(session, "ready", None),
+                getattr(session, "status", None),
                 getattr(__import__("discord.voice_state", fromlist=["has_dave"]), "has_dave", None),
             )
             return
@@ -214,10 +216,54 @@ class AnonymousBot(discord.Client):
         await self.tree.sync(guild=self.guild)
 
 
+def patch_dave_transitions() -> None:
+    """Work around discord.py 2.7.1 never telling davey about DAVE transitions.
+
+    davey requires prepare_transition() after a processed commit/welcome and
+    execute_transition() when the transition executes; discord.py skips both,
+    so the session never becomes ready to encrypt and audio is dropped.
+    """
+    from discord.gateway import DiscordVoiceWebSocket
+    from discord.voice_state import VoiceConnectionState
+
+    original_binary = DiscordVoiceWebSocket.received_binary_message
+    original_execute = VoiceConnectionState._execute_transition
+
+    async def received_binary_message(self, msg: bytes) -> None:
+        await original_binary(self, msg)
+        try:
+            op = msg[2]
+            state = self._connection
+            session = state.dave_session
+            if op in (self.MLS_ANNOUNCE_COMMIT_TRANSITION, self.MLS_WELCOME) and session is not None:
+                transition_id = struct.unpack_from(">H", msg, 3)[0]
+                session.prepare_transition(transition_id, state.dave_protocol_version)
+                if transition_id == 0:
+                    session.execute_transition(0)
+                logging.info(
+                    "DAVE prepared transition %s: status=%s ready=%s",
+                    transition_id, session.status, session.ready,
+                )
+        except Exception:
+            logging.exception("DAVE transition workaround failed.")
+
+    async def _execute_transition(self, transition_id: int) -> None:
+        try:
+            if self.dave_session is not None:
+                self.dave_session.execute_transition(transition_id)
+        except Exception:
+            logging.exception("DAVE execute_transition failed.")
+        await original_execute(self, transition_id)
+
+    DiscordVoiceWebSocket.received_binary_message = received_binary_message
+    VoiceConnectionState._execute_transition = _execute_transition
+
+
 def main() -> None:
     # Temporary: DAVE handshake diagnostics (voice gateway messages).
     logging.getLogger("discord.voice_state").setLevel(logging.DEBUG)
     logging.getLogger("discord.gateway").setLevel(logging.DEBUG)
+    patch_dave_transitions()
     token = required_setting("DISCORD_BOT_TOKEN")
     guild_id = required_id("DISCORD_GUILD_ID")
     channel_id = required_id("DISCORD_CHANNEL_ID")
