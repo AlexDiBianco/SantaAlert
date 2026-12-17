@@ -9,6 +9,7 @@ import discord
 from discord import app_commands
 
 
+REMINDER_ALLOWED_USERNAME = "melon728"
 PLAY_DELAY_SECONDS = 1  # pause after joining before the audio starts
 LEAVE_DELAY_SECONDS = 2  # pause after the audio ends before leaving
 REMINDER_FILE = Path(__file__).resolve().parent / "santa reminder message 2.mp3"
@@ -35,6 +36,11 @@ async def send_anonymously(
     guild_id: int,
     channel_id: int,
 ) -> None:
+    if interaction.user.name != REMINDER_ALLOWED_USERNAME:
+        await interaction.response.send_message(
+            "You are not allowed to use this command.", ephemeral=True
+        )
+        return
     if interaction.guild_id != guild_id or not isinstance(interaction.user, discord.Member):
         await interaction.response.send_message(
             "This command can only be used in the configured server.", ephemeral=True
