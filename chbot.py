@@ -36,11 +36,6 @@ async def send_anonymously(
     guild_id: int,
     channel_id: int,
 ) -> None:
-    if interaction.user.name != REMINDER_ALLOWED_USERNAME:
-        await interaction.response.send_message(
-            "You are not allowed to use this command.", ephemeral=True
-        )
-        return
     if interaction.guild_id != guild_id or not isinstance(interaction.user, discord.Member):
         await interaction.response.send_message(
             "This command can only be used in the configured server.", ephemeral=True
@@ -65,11 +60,6 @@ async def send_anonymously(
             await interaction.followup.send(
                 "The configured destination must be a text channel in this server.",
                 ephemeral=True,
-            )
-            return
-        if not channel.permissions_for(interaction.user).view_channel:
-            await interaction.followup.send(
-                "You need permission to view the destination channel.", ephemeral=True
             )
             return
         await channel.send(
@@ -116,6 +106,11 @@ async def wait_for_voice_encryption(voice_client: discord.VoiceClient, timeout: 
 async def play_reminder(
     interaction: discord.Interaction, guild_id: int, lock: asyncio.Lock
 ) -> None:
+    if interaction.user.name != REMINDER_ALLOWED_USERNAME:
+        await interaction.response.send_message(
+            "You are not allowed to use this command.", ephemeral=True
+        )
+        return
     if interaction.guild_id != guild_id or not isinstance(interaction.user, discord.Member):
         await interaction.response.send_message(
             "This command can only be used in the configured server.", ephemeral=True
