@@ -12,7 +12,7 @@ from discord import app_commands
 REMINDER_ALLOWED_USERNAME = "melon728"
 PLAY_DELAY_SECONDS = 1  # pause after joining before the audio starts
 LEAVE_DELAY_SECONDS = 2  # pause after the audio ends before leaving
-REMINDER_FILE = Path(__file__).resolve().parent / "santa reminder message 2.mp3"
+REMINDER_FILE = Path(__file__).resolve().parent / "santa greeting 2.mp3"
 
 
 def required_setting(name: str) -> str:
